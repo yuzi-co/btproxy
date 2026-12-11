@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/base64"
 	"errors"
 	"flag"
@@ -154,6 +155,10 @@ func (a *app) run() {
 			updates = updr
 		}
 	}
+	btMAC, err := parseMAC(a.str("bt-mac"))
+	if err != nil {
+		fatal(log, "bt-mac", "err", err)
+	}
 	var responders []*mdns.Responder
 	macs := map[string]string{}
 	served := make(chan error, len(nodes))
@@ -176,6 +181,14 @@ func (a *app) run() {
 			fatal(log, "two adapters with the same MAC", "mac", m, "adapters", other+","+n.adapter)
 		}
 		macs[m] = n.adapter
+		var bt uint64 // reported instead of the adapter's address
+		if i == 0 {   // like -mac, the first only; further adapters report their own
+			bt = btMAC
+		}
+		if bt == 0 && adapter.MAC() == 0 {
+			log.Warn("adapter has no Bluetooth address; set -bt-mac, as Home Assistant tells proxies apart by it",
+				"adapter", n.adapter)
+		}
 
 		l, err := net.Listen("tcp", n.listen)
 		if err != nil {
@@ -185,7 +198,7 @@ func (a *app) run() {
 			log.Warn(notEncryptedWarning, "listen", l.Addr().String())
 		}
 		log.Info("btproxy started", "version", version, "listen", l.Addr().String(), "name", n.name,
-			"adapter", n.adapter, "bt_mac", ble.FormatMAC(adapter.MAC()), "connections", slots, "encryption", key != nil)
+			"adapter", n.adapter, "bt_mac", ble.FormatMAC(cmp.Or(bt, adapter.MAC())), "connections", slots, "encryption", key != nil)
 		if a.boolean("mdns") {
 			if r := startMDNS(log, n.name, n.friendly, m, l.Addr().(*net.TCPAddr).Port, a.str("mdns-iface"), key != nil); r != nil {
 				responders = append(responders, r)
@@ -196,7 +209,7 @@ func (a *app) run() {
 			nlog = log.With("node", n.name)
 		}
 		srv := api.NewServer(api.Config{
-			Name: n.name, FriendlyName: n.friendly, MAC: m, SuggestedArea: a.str("area"),
+			Name: n.name, FriendlyName: n.friendly, MAC: m, BTMAC: bt, SuggestedArea: a.str("area"),
 			Version: esphomeVersion, ProjectVersion: version, MaxConnections: slots, ScanMode: mode,
 			Logs: a.logs, Backend: backend, Adapter: n.adapter,
 			EncryptionKey: key, SetKey: setKey, AdvFilter: advFilter, Update: updates,
@@ -327,6 +340,22 @@ func hostMAC(a ble.Adapter) string {
 		return strings.ToUpper(virtual.String())
 	}
 	return ble.FormatMAC(a.MAC())
+}
+
+// parseMAC reads a MAC such as AA:BB:CC:DD:EE:FF; "" is 0.
+func parseMAC(v string) (uint64, error) {
+	if v == "" {
+		return 0, nil
+	}
+	if err := checkMAC(v); err != nil {
+		return 0, err
+	}
+	hw, _ := net.ParseMAC(v)
+	var m uint64
+	for _, b := range hw {
+		m = m<<8 | uint64(b)
+	}
+	return m, nil
 }
 
 func fatal(log *logx.Logger, msg string, args ...any) {

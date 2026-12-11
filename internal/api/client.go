@@ -369,7 +369,7 @@ func (c *client) deviceInfoRequest(Frame) bool {
 	s := c.s
 	c.send(msgDeviceInfoResponse, encDeviceInfo(deviceInfo{
 		Name: s.cfg.Name, FriendlyName: s.cfg.FriendlyName, MAC: s.cfg.MAC,
-		BTMAC: ble.FormatMAC(s.adapter.MAC()), Version: s.cfg.Version, Model: osModel(),
+		BTMAC: s.btMAC(), Version: s.cfg.Version, Model: osModel(),
 		Manufacturer: "btproxy", ProjectName: "yuzi.btproxy", ProjectVersion: s.cfg.ProjectVersion,
 		SuggestedArea: s.cfg.SuggestedArea, FeatureFlags: s.featureFlags(),
 		EncryptionSupported: s.cfg.EncryptionKey != nil || s.provisionable(),
@@ -379,7 +379,7 @@ func (c *client) deviceInfoRequest(Frame) bool {
 }
 
 func (c *client) capabilitiesRequest(Frame) bool {
-	c.send(msgDeviceCapabilitiesResponse, encCapabilities(c.s.featureFlags(), ble.FormatMAC(c.s.adapter.MAC())))
+	c.send(msgDeviceCapabilitiesResponse, encCapabilities(c.s.featureFlags(), c.s.btMAC()))
 	return true
 }
 

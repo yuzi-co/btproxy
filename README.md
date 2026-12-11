@@ -371,6 +371,7 @@ Home Assistant discovers it over mDNS. Otherwise add it by hand: Add integration
 | `-friendly-name` | the name | friendly name |
 | `-area` | | suggested area |
 | `-mac` | first interface MAC that is neither locally administered nor a hypervisor's | unique id Home Assistant keys the device on |
+| `-bt-mac` | the adapter's | Bluetooth address reported to Home Assistant, for an adapter without one |
 | `-update-check` | `true` | see [Updates](#updates) |
 | `-listen` | `:6053` | API address; see [several adapters](#several-adapters) |
 | `-mdns` | `true` | advertise over mDNS |
@@ -912,6 +913,9 @@ Integrations can request other parameters on a live connection (aioesphomeapi
 - CCCD writes turn notifications on and off through BlueZ or Windows, and the kernel backend writes the CCCD itself;
   cache clearing keeps bonds.
 - Connecting does not depend on the proxy's scan, so it works in passive mode and during the pause.
+- Home Assistant tells Bluetooth proxies apart by their Bluetooth address. Some controllers, such as the nRF
+  radio in MikroTik's hAP be3 Media, have no public address and read `00:00:00:00:00:00`; two such proxies would
+  collide, so give each its own with `-bt-mac`. btproxy warns at start when an adapter has no address.
 - At most 16 API clients, and 4 from one address: a fifth from the same address takes the place of that
   address's oldest client, so Home Assistant reconnecting after a network drop is not refused for its own dead
   connections. When all 16 slots are taken, a new connection takes the place of the oldest client that has not

@@ -485,3 +485,34 @@ func TestConnectWithdrawn(t *testing.T) {
 		t.Error("not withdrawn after a disconnect request")
 	}
 }
+
+// TestBTMAC reports the configured Bluetooth address instead of the adapter's, which may have none: Home
+// Assistant tells proxies apart by it.
+func TestBTMAC(t *testing.T) {
+	str := func(fs []field, num int) string {
+		for _, f := range fs {
+			if int(f.num) == num {
+				return string(f.data)
+			}
+		}
+		return ""
+	}
+	for _, tt := range []struct {
+		btMAC uint64
+		want  string
+	}{{0, ble.FormatMAC(1)}, {0xAABBCCDDEEFF, "AA:BB:CC:DD:EE:FF"}} {
+		tc := startServer(t, testAdapter{}, withConfig(Config{BTMAC: tt.btMAC}))
+		tc.send(msgDeviceInfoRequest, nil)
+		if got := str(tc.expect(msgDeviceInfoResponse), 18); got != tt.want {
+			t.Errorf("BTMAC %#x: device info reports %q, want %q", tt.btMAC, got, tt.want)
+		}
+		tc.send(msgDeviceCapabilitiesRequest, nil)
+		caps, err := fields(tc.expect(msgDeviceCapabilitiesResponse)[0].data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := str(caps, 2); got != tt.want {
+			t.Errorf("BTMAC %#x: capabilities report %q, want %q", tt.btMAC, got, tt.want)
+		}
+	}
+}

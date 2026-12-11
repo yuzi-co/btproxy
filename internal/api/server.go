@@ -16,6 +16,7 @@ type Config struct {
 	Name           string // node name, lower case with dashes, like an ESPHome node
 	FriendlyName   string
 	MAC            string // network MAC, Home Assistant's unique id for the device
+	BTMAC          uint64 // Bluetooth address reported to Home Assistant, which tells proxies apart by it; 0: the adapter's
 	SuggestedArea  string
 	Version        string // reported as esphome_version
 	ProjectVersion string
@@ -253,6 +254,14 @@ func remoteHost(c net.Conn) string {
 		return h
 	}
 	return a
+}
+
+// btMAC is the Bluetooth address reported to Home Assistant: the configured one, else the adapter's.
+func (s *Server) btMAC() string {
+	if s.cfg.BTMAC != 0 {
+		return ble.FormatMAC(s.cfg.BTMAC)
+	}
+	return ble.FormatMAC(s.adapter.MAC())
 }
 
 // provisionable tells whether Home Assistant may set the first key, over a session with the all-zeros key.
