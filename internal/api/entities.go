@@ -87,7 +87,7 @@ func (s *Server) initEntities() {
 		&binarySensor{entityHeader: entityHeader{"bluetooth_stack", "Bluetooth stack", "mdi:bluetooth"},
 			class: "running", value: s.stackOK},
 		&textSensor{entityHeader: entityHeader{"adapter_address", "Adapter address", "mdi:bluetooth-settings"},
-			value: s.btMAC},
+			value: func() string { return ble.FormatMAC(s.adapter.MAC()) }},
 	)
 	if as, ok := s.adapter.(ble.AdvertSourcer); ok {
 		s.entities = append(s.entities, &textSensor{

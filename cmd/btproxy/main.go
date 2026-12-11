@@ -155,7 +155,7 @@ func (a *app) run() {
 			updates = updr
 		}
 	}
-	btMAC, err := parseMAC(a.str("bt-mac"))
+	btMAC, err := parseBTMAC(a.str("bt-mac"))
 	if err != nil {
 		fatal(log, "bt-mac", "err", err)
 	}
@@ -182,12 +182,16 @@ func (a *app) run() {
 		}
 		macs[m] = n.adapter
 		var bt uint64 // reported instead of the adapter's address
-		if i == 0 {   // like -mac, the first only; further adapters report their own
-			bt = btMAC
-		}
-		if bt == 0 && adapter.MAC() == 0 {
-			log.Warn("adapter has no Bluetooth address; set -bt-mac, as Home Assistant tells proxies apart by it",
-				"adapter", n.adapter)
+		switch {
+		case i == 0:
+			bt = btMAC // like -mac, the first only; further adapters report their own
+			if bt == 0 && adapter.MAC() == 0 {
+				log.Warn("adapter has no Bluetooth address; set -bt-mac, as Home Assistant tells proxies apart by it",
+					"adapter", n.adapter)
+			}
+		case adapter.MAC() == 0:
+			log.Warn("extra adapter has no Bluetooth address, and -bt-mac sets the first adapter's only; "+
+				"its address is also its unique id, so a second such adapter stops the proxy", "adapter", n.adapter)
 		}
 
 		l, err := net.Listen("tcp", n.listen)
@@ -340,22 +344,6 @@ func hostMAC(a ble.Adapter) string {
 		return strings.ToUpper(virtual.String())
 	}
 	return ble.FormatMAC(a.MAC())
-}
-
-// parseMAC reads a MAC such as AA:BB:CC:DD:EE:FF; "" is 0.
-func parseMAC(v string) (uint64, error) {
-	if v == "" {
-		return 0, nil
-	}
-	if err := checkMAC(v); err != nil {
-		return 0, err
-	}
-	hw, _ := net.ParseMAC(v)
-	var m uint64
-	for _, b := range hw {
-		m = m<<8 | uint64(b)
-	}
-	return m, nil
 }
 
 func fatal(log *logx.Logger, msg string, args ...any) {

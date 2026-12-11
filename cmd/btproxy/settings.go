@@ -69,7 +69,7 @@ func settingsTable() []setting {
 		{name: "bt-mac", def: "",
 			usage:   "Bluetooth address reported to Home Assistant, which tells proxies apart by it, for an adapter that reads 00:00:00:00:00:00 (default: the adapter's; further adapters: their own)",
 			section: "Device", label: "Bluetooth address", help: "Home Assistant tells proxies apart by it. Empty: the adapter's.",
-			check: checkMAC, doc: "Bluetooth address reported to Home Assistant, for an adapter without one",
+			check: checkBTMAC, doc: "Bluetooth address reported to Home Assistant, for an adapter without one",
 			docDefault: "the adapter's"},
 		{name: "update-check", def: true,
 			usage:   "show the latest btproxy version in Home Assistant: from GitHub on Windows, from the apt or opkg package lists on Linux",
@@ -284,6 +284,27 @@ func checkMAC(v string) error {
 		return errors.New("not a MAC such as AA:BB:CC:DD:EE:FF")
 	}
 	return nil
+}
+
+// parseBTMAC reads -bt-mac; "" is 0, for the adapter's own address. All zeros, the address -bt-mac is there to
+// replace, is refused rather than taken as unset.
+func parseBTMAC(v string) (uint64, error) {
+	if v == "" {
+		return 0, nil
+	}
+	m, err := ble.ParseMAC(v)
+	if err != nil {
+		return 0, errors.New("not a MAC such as AA:BB:CC:DD:EE:FF")
+	}
+	if m == 0 {
+		return 0, errors.New("00:00:00:00:00:00 is no address; give the one to report")
+	}
+	return m, nil
+}
+
+func checkBTMAC(v string) error {
+	_, err := parseBTMAC(v)
+	return err
 }
 
 func checkListen(v string) error {

@@ -16,7 +16,7 @@ type Config struct {
 	Name           string // node name, lower case with dashes, like an ESPHome node
 	FriendlyName   string
 	MAC            string // network MAC, Home Assistant's unique id for the device
-	BTMAC          uint64 // Bluetooth address reported to Home Assistant, which tells proxies apart by it; 0: the adapter's
+	BTMAC          uint64 // Bluetooth address in device info and capabilities, by which Home Assistant tells proxies apart; 0: the adapter's
 	SuggestedArea  string
 	Version        string // reported as esphome_version
 	ProjectVersion string

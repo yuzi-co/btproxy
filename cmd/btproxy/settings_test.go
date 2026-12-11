@@ -40,6 +40,8 @@ func TestValidateSettings(t *testing.T) {
 		{"mac", "AA:BB:CC"},
 		{"mac", "nonsense"},
 		{"bt-mac", "AA:BB:CC"},
+		{"bt-mac", "00:00:00:00:00:00"},
+		{"bt-mac", "AA-BB-CC-DD-EE-FF"},
 		{"listen", "6053"},
 		{"listen", ":70000"},
 		{"connections", "0"},

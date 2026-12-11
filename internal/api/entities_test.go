@@ -162,6 +162,15 @@ func TestAdapterAddressSensor(t *testing.T) {
 	}
 }
 
+// TestAdapterAddressSensorBTMAC shows the adapter's own address, not the one reported in its place.
+func TestAdapterAddressSensorBTMAC(t *testing.T) {
+	tc := startServer(t, testAdapter{}, withConfig(Config{BTMAC: 0xAABBCCDDEEFF}))
+	tc.send(msgSubscribeStatesRequest, nil)
+	if got := tc.textOf("adapter_address"); got != ble.FormatMAC(1) {
+		t.Errorf("address %q, want the adapter's", got)
+	}
+}
+
 // sourceAdapter says where its advertisements come from.
 type sourceAdapter struct{ testAdapter }
 
