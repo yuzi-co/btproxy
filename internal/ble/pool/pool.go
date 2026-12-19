@@ -240,6 +240,23 @@ func (p *Adapter) SetConnParams(addr uint64, cp ble.ConnParams) error {
 	return cs.SetConnParams(addr, cp)
 }
 
+// HoldConnParams implements ble.ConnParamsHolder through the member that holds the connection, which holds the
+// parameters if it can and otherwise asks for them once.
+func (p *Adapter) HoldConnParams(addr uint64, cp ble.ConnParams) error {
+	p.mu.Lock()
+	c := p.conns[addr]
+	p.mu.Unlock()
+	if c == nil {
+		return ble.ErrNotConnected
+	}
+	m := p.members[c.member]
+	_, err := ble.HoldConnParams(m.Adapter, addr, cp)
+	if errors.Is(err, ble.ErrNoConnParams) {
+		return fmt.Errorf("%s cannot change connection parameters", m.Name)
+	}
+	return err
+}
+
 // ConnParamsSupported implements ble.ConnParamsSupport: some member can change connection parameters.
 func (p *Adapter) ConnParamsSupported() bool {
 	for _, m := range p.members {

@@ -43,6 +43,9 @@ type Config struct {
 	// its services, its event and its sensor out: a proxy without a radio that can advertise serves the
 	// Bluetooth integration alone.
 	Adv *bleadv.Transmitter
+	// ConnParams are set on each connection the proxy makes to the devices listed, and held where the backend
+	// can (see holdConnParams); nil leaves the connections as the devices ask.
+	ConnParams *ble.ConnParamsOverride
 }
 
 // A client that opens a connection and stalls is dropped, and quickly while it has proved nothing, so that
@@ -533,6 +536,9 @@ func (s *Server) connect(c *client, addr uint64, addrType uint32) {
 		return
 	}
 	log.Info("connected", "mtu", conn.MTU())
+	// The hold goes first: a client that asks for its own parameters as soon as it hears of the connection then
+	// finds the hold and ends it, instead of the hold setting the proxy's again over the client's.
+	s.holdConnParams(addr, log)
 	s.broadcast(msgBTDeviceConnectionResponse, encConnection(addr, true, conn.MTU(), 0))
 	s.pushStates()
 }

@@ -19,7 +19,8 @@ backend passes an end-to-end test with `aioesphomeapi`.
 - Connections with GATT read, write and notify, slot reporting and cache clearing; radio-level connect failures
   are retried and scanning pauses while connecting, as on an ESP32 ([Scanning](#scanning)).
 - Pairing and unpairing from Home Assistant ([Bonded devices](#bonded-devices)).
-- [Connection parameter](#connection-parameters) changes: exact on Linux, presets on Windows 11.
+- [Connection parameter](#connection-parameters) changes: exact on Linux, presets on Windows 11, and optionally the
+  proxy's own on every connection, for adapters that lose data at the interval a device asks for.
 - Active and passive scanning, mode changes from Home Assistant.
 - [Log streaming](#logs), diagnostic [sensors](#sensors), a scanning switch and restart buttons
   ([Controls](#controls)), and an [update entity](#updates) with the latest release.
@@ -51,7 +52,7 @@ GATT connections and discover over mDNS. "?" means not checked.
 | Retry of radio connect failures | yes | ? | yes |
 | Pairing, unpairing | yes (Just Works) | yes | no |
 | Cache clearing | yes, bonds kept | yes | reported, nothing cleared |
-| Connection parameters | Linux: exact; Windows 11: nearest preset | yes | no |
+| Connection parameters | Linux: exact, and can hold its own; Windows 11: nearest preset | yes | no |
 | API encryption | yes, off by default; Home Assistant can set the key if allowed | yes | no |
 | Diagnostic sensors | proxy statistics and health | general ones if added in YAML | no |
 | Controls in Home Assistant | scanning switch, restart buttons | if added in YAML | no |
@@ -387,6 +388,7 @@ Home Assistant discovers it over mDNS. Otherwise add it by hand: Add integration
 | `-scan-pause-on-connect` | `true` | stop scanning while connecting; see [Scan pause and connect retries](#scan-pause-and-connect-retries) (bluez, kernel and winrt backends) |
 | `-connect-retries` | `3` | retries of a connect that fails at once on the radio or loses the link right after; `0` disables (bluez, kernel and winrt backends) |
 | `-connect-retry-delay` | `1s` | wait before the first connect retry; doubles before each further one (bluez, kernel and winrt backends) |
+| `-conn-interval`, `-conn-latency`, `-conn-supervision-timeout`, `-conn-devices` | the device's | hold connections at this interval, such as `7.5ms`; see [Connection parameters](#connection-parameters) (bluez, kernel and winrt backends) |
 | `-adapter` | `hci0` | adapter, or comma-separated list; join with + to pool, see [several adapters](#several-adapters) (bluez and kernel backends) |
 | `-agent` | `true` | register a BlueZ pairing agent (bluez backend) |
 | `-raw-adverts` | `auto` | `auto`, `on`, `off`: use the HCI monitor, see [Advertisements](#advertisements) (bluez backend) |
@@ -945,6 +947,39 @@ Integrations can request other parameters on a live connection (aioesphomeapi
   Balanced 30 to 60 ms, PowerOptimized 90 to 180 ms (latency 0, timeouts 2, 4, 6 s). The proxy picks the preset
   overlapping the request, else the nearest on a log scale. It holds until the next request or disconnect, and
   Windows weighs it against other apps. Not offered on Windows 10.
+
+### Holding parameters
+
+A device may ask for other parameters right after it connects, and the kernel grants what is within the Core
+spec's limits without asking anyone. Some older controllers cannot keep up at the interval a device asks for: an
+Intel Wireless 3160 (Bluetooth 4.0) lost received data within minutes at the 40 ms a device streaming bursts of
+250-byte notifications asked for, until the kernel dropped the link, while the same link held at 7.5 ms ran
+clean. `-conn-interval` sets the proxy's parameters on each connection instead. It is off by default.
+
+```sh
+btproxy -conn-interval 7.5ms                                         # every device
+btproxy -conn-interval 7.5ms-15ms -conn-devices AA:BB:CC:DD:EE:FF    # one device, the controller picks
+```
+
+- `-conn-interval` is an interval such as `7.5ms`, or a range such as `7.5ms-15ms` for the controller to choose
+  from, in steps of 1.25 ms from 7.5 ms to 4 s. `-conn-latency` (default 0) is how many connection events the
+  device may skip, up to 499. `-conn-supervision-timeout` (default `4s`) is how long the link may go without a
+  packet, in steps of 10 ms from 100 ms to 32 s, and must be more than twice the longest interval times 1 + latency.
+  `-conn-devices` limits it to some devices, as MACs or prefixes written as for the
+  [advertisement filter](#advertisement-filter).
+- Linux: once connected, the proxy waits up to 2 s for the device's own request, then sends LE Connection Update
+  as for a request from Home Assistant. It watches the connection's LE Connection Update Complete events, on a raw
+  socket of its own that drops the advertising reports in the kernel, and sets its parameters again whenever they
+  report others, so a device that asks again later does not undo them. The log says `holding connection
+  parameters`, then `connection parameters in effect` with what the controller reports, and `connection parameters
+  changed, setting them again` with what the device set. After five sends within a minute, because the device keeps
+  taking its parameters back or the controller keeps refusing, the proxy leaves that connection alone with a
+  warning. Needs `CAP_NET_RAW`.
+- Windows 11: one request for the nearest preset, as for Home Assistant's requests. Windows 10 has no presets, so
+  the proxy warns at start and leaves the connections alone.
+- A request from Home Assistant on a held connection takes it over: the proxy stops holding that connection.
+- A short interval costs the device battery, and the adapter air time it shares with its other connections and
+  scanning.
 
 ## Notes
 

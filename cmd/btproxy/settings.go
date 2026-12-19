@@ -142,6 +142,23 @@ func settingsTable() []setting {
 			section: "Bluetooth", label: "Wait before the first connect retry", backend: "bluez,kernel,winrt",
 			help: "Such as 1s; doubles before each further retry.", check: checkDelay,
 			doc: "wait before the first connect retry; doubles before each further one"},
+		{name: "conn-interval", def: "",
+			usage:   "hold each connection at this LE connection interval, or a range such as 7.5ms-15ms, in steps of 1.25ms from 7.5ms to 4s, instead of the one the device asks for (default: the device's)",
+			section: "Bluetooth", label: "Connection interval", backend: "bluez,kernel,winrt", check: checkConnInterval,
+			help:       "Such as 7.5ms, or a range such as 7.5ms-15ms. Empty: as the device asks.",
+			doc:        "hold connections at this interval, such as `7.5ms`; see [Connection parameters](#connection-parameters)",
+			docDefault: "the device's"},
+		{name: "conn-latency", def: 0, usage: "with -conn-interval: peripheral latency, the connection events a device may skip, up to 499",
+			section: "Bluetooth", label: "Peripheral latency", backend: "bluez,kernel,winrt", check: checkConnLatency,
+			docWith: "conn-interval"},
+		{name: "conn-supervision-timeout", def: 4 * time.Second,
+			usage:   "with -conn-interval: supervision timeout, in steps of 10ms from 100ms to 32s, and more than twice the interval times 1 + latency",
+			section: "Bluetooth", label: "Supervision timeout", backend: "bluez,kernel,winrt", check: checkSupervisionTimeout,
+			help: "Such as 4s; more than twice the interval times 1 + latency.", docWith: "conn-interval"},
+		{name: "conn-devices", def: "",
+			usage:   "with -conn-interval: only for these comma-separated devices, MAC or prefix as for -adv-allow (default: all)",
+			section: "Bluetooth", label: "Connection parameters for", backend: "bluez,kernel,winrt", check: checkConnDevices,
+			help: "Comma-separated MACs or prefixes (AA:BB:CC). Empty: all devices.", docWith: "conn-interval"},
 		{name: "adapter", def: "hci0", usage: "Bluetooth adapter, or a comma-separated list served as one device each; adapters joined with + are pooled into one device",
 			section: "Linux", label: "Adapters", backend: "bluez,kernel",
 			help: "Comma-separated for a device each, such as hci0,hci1; joined with + for one device, such as hci0+hci1.",
@@ -380,6 +397,52 @@ func checkConnections(v string) error {
 		return errors.New("out of range")
 	}
 	return nil
+}
+
+// The connection parameter checks take each field alone; validateSettings checks them together.
+
+func checkConnInterval(v string) error {
+	_, err := ble.ParseConnParams(v, 0, ble.SupervisionTimeout(ble.MaxSupervisionTimeout))
+	return err
+}
+
+func checkConnLatency(v string) error {
+	if n, _ := strconv.Atoi(v); n > ble.MaxConnLatency {
+		return fmt.Errorf("at most %d", ble.MaxConnLatency)
+	}
+	return nil
+}
+
+func checkSupervisionTimeout(v string) error {
+	d, _ := time.ParseDuration(v)
+	_, err := ble.ParseConnParams("7.5ms", 0, d)
+	return err
+}
+
+func checkConnDevices(v string) error {
+	_, err := ble.ParseAddrList(v)
+	return err
+}
+
+// connParams reads the connection parameter flags; nil without -conn-interval.
+func connParams(interval, latency, timeout, devices string) (*ble.ConnParamsOverride, error) {
+	n, err := strconv.Atoi(latency)
+	if err != nil {
+		return nil, fmt.Errorf("conn-latency: %w", err)
+	}
+	d, err := time.ParseDuration(timeout)
+	if err != nil {
+		return nil, fmt.Errorf("conn-supervision-timeout: %w", err)
+	}
+	p, err := ble.ParseConnParams(interval, n, d)
+	if err != nil || p == nil {
+		return nil, err
+	}
+	devs, err := ble.ParseAddrList(devices)
+	if err != nil {
+		return nil, err
+	}
+	return &ble.ConnParamsOverride{ConnParams: *p, Devices: devs}, nil
 }
 
 func checkDelay(v string) error {
@@ -951,6 +1014,17 @@ func validateSettings(table []setting, v map[string]string) map[string]string {
 			err = s.check(v[s.name])
 		}
 		set(s.name, err)
+	}
+	// Together, the supervision timeout must outlast the interval and latency. The error goes on each of the three,
+	// so that the field edited shows it: Save drops the errors of the others.
+	conn := []string{"conn-interval", "conn-latency", "conn-supervision-timeout", "conn-devices"}
+	if !slices.ContainsFunc(conn, func(k string) bool { return errs[k] != "" }) {
+		if _, err := connParams(v["conn-interval"], v["conn-latency"], v["conn-supervision-timeout"],
+			v["conn-devices"]); err != nil {
+			for _, k := range conn[:3] {
+				set(k, err)
+			}
+		}
 	}
 	if _, err := planNodes(v["adapter"], v["listen"], v["name"], v["friendly-name"]); err != nil {
 		if strings.Contains(err.Error(), "adapter") {

@@ -182,6 +182,7 @@ var _ interface {
 	ble.ModeScanner
 	ble.ConnParamsSetter
 	ble.ConnParamsSupport
+	ble.ConnParamsHolder
 	ble.RecoveryCounter
 	ble.StackRestarter
 	ble.AdvertSourcer
@@ -631,5 +632,40 @@ func TestScanSettingShowsFailedMember(t *testing.T) {
 	b.setStatus(ble.ScanStatus{State: ble.ScanRunning})
 	if got := p.ScanSetting(); got != "hci0: x scan (failed), hci1: y scan" {
 		t.Errorf("setting %q", got)
+	}
+}
+
+// holdStub is a stub that can also hold connection parameters.
+type holdStub struct {
+	*stub
+	holds []uint64 // guarded by stub.mu
+}
+
+func (s *holdStub) HoldConnParams(addr uint64, _ ble.ConnParams) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.holds = append(s.holds, addr)
+	return nil
+}
+
+// HoldConnParams goes to the member with the connection: a hold where it can, else one request.
+func TestHoldConnParamsRoutes(t *testing.T) {
+	a, b := newStub(0x1), &holdStub{stub: newStub(0x2)}
+	p := newPool([]Member{{"hci0", a}, {"hci1", b}}, 3, logx.Discard())
+	scanning(t, p)
+	b.advert(dev, -40)
+	a.advert(dev+1, -40)
+	p.Connect(dev, 0, ble.Events{})
+	p.Connect(dev+1, 0, ble.Events{})
+	for _, d := range []uint64{dev, dev + 1} {
+		if err := p.HoldConnParams(d, ble.ConnParams{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(b.holds) != 1 || b.holds[0] != dev || len(b.params) != 0 || len(a.params) != 1 || a.params[0] != dev+1 {
+		t.Errorf("A set %v; B held %v, set %v", a.params, b.holds, b.params)
+	}
+	if err := p.HoldConnParams(dev+2, ble.ConnParams{}); err == nil {
+		t.Error("no error for a device not connected")
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yuzi-co/btproxy/internal/api"
+	"github.com/yuzi-co/btproxy/internal/ble"
 	"github.com/yuzi-co/btproxy/internal/ui"
 )
 
@@ -27,7 +28,8 @@ func goodSettings() map[string]string {
 		"adv-deny": "", "adv-deny-random": "false", "ble-adv": "false", "adapter": "hci0", "agent": "true", "raw-adverts": "auto",
 		"scan-pause-on-connect": "true", "stall-timeout": "3m", "connect-retries": "2", "connect-retry-delay": "1s",
 		"bluetoothd-restart": "", "usb-reset": "false", "bond-dir": "/etc/btproxy", "debug": "false",
-		"update-check": "true",
+		"update-check": "true", "conn-interval": "", "conn-latency": "0", "conn-supervision-timeout": "4s",
+		"conn-devices": "",
 	}
 }
 
@@ -69,6 +71,17 @@ func TestValidateSettings(t *testing.T) {
 		{"adapter", "hci0,hci0"},
 		{"bond-dir", "btproxy"},
 		{"bond-dir", ""},
+		{"conn-interval", "8ms"},
+		{"conn-interval", "5ms"},
+		{"conn-interval", "15ms-7.5ms"},
+		{"conn-interval", "fast"},
+		{"conn-latency", "500"},
+		{"conn-latency", "-1"},
+		{"conn-supervision-timeout", "4005ms"},
+		{"conn-supervision-timeout", "50ms"},
+		{"conn-supervision-timeout", ""},
+		{"conn-devices", "uuid:fe95"},
+		{"conn-devices", "AA:BB"},
 	} {
 		v := goodSettings()
 		v[c.key] = c.value
@@ -80,6 +93,40 @@ func TestValidateSettings(t *testing.T) {
 	v["mac"], v["encryption-key"], v["listen"] = "aa-bb-cc-dd-ee-ff", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=", "127.0.0.1:6053"
 	if errs := validateSettings(table, v); len(errs) != 0 {
 		t.Fatalf("%v", errs)
+	}
+	v = goodSettings()
+	v["conn-interval"], v["conn-latency"], v["conn-devices"] = "7.5ms-15ms", "4", "AA:BB:CC,aa:bb:cc:dd:ee:ff"
+	if errs := validateSettings(table, v); len(errs) != 0 {
+		t.Fatalf("connection parameters: %v", errs)
+	}
+	// Each field is fine alone, but 4s at latency 0 does not outlast twice a 2s interval. Whichever field was
+	// edited must show it.
+	v["conn-interval"], v["conn-latency"] = "2s", "0"
+	errs := validateSettings(table, v)
+	for _, k := range []string{"conn-interval", "conn-latency", "conn-supervision-timeout"} {
+		if errs[k] == "" {
+			t.Errorf("2s interval with a 4s timeout: no error on %s (%v)", k, errs)
+		}
+	}
+}
+
+func TestConnParamsFlags(t *testing.T) {
+	o, err := connParams("", "0", "4s", "")
+	if err != nil || o != nil {
+		t.Fatalf("no interval: %v, %v", o, err)
+	}
+	o, err = connParams("7.5ms", "0", "4s", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.ConnParams != (ble.ConnParams{MinInterval: 6, MaxInterval: 6, Latency: 0, Timeout: 400}) || o.Devices != nil {
+		t.Errorf("7.5ms: %+v", o)
+	}
+	if _, err := connParams("7.5ms", "0", "4s", "nonsense"); err == nil {
+		t.Error("bad device list accepted")
+	}
+	if _, err := connParams("100ms", "19", "4s", ""); err == nil {
+		t.Error("timeout shorter than (1 + latency) * interval * 2 accepted")
 	}
 }
 

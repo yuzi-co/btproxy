@@ -116,6 +116,11 @@ func (a *app) run() {
 	if err := setAvoidChannels(a.str("avoid-wifi")); err != nil {
 		fatal(log, "avoid-wifi", "err", err)
 	}
+	cparams, err := connParams(a.str("conn-interval"), a.flagValue("conn-latency"),
+		a.flagValue("conn-supervision-timeout"), a.str("conn-devices"))
+	if err != nil {
+		fatal(log, "connection parameters", "err", err)
+	}
 	backend := a.str("backend")
 	if backend == "auto" && autoBackend != nil {
 		backend = autoBackend(log)
@@ -132,6 +137,10 @@ func (a *app) run() {
 	}
 	if advFilter != nil {
 		log.Info("advertisement filter", "filter", advFilter.String())
+	}
+	if cparams != nil {
+		log.Info("connection parameters", "interval", cparams.IntervalText(), "latency", cparams.Latency,
+			"timeout", ble.SupervisionTimeout(cparams.Timeout), "devices", cparams.Devices.String())
 	}
 	nodes, err := planNodes(a.str("adapter"), listen, a.str("name"), a.str("friendly-name"))
 	if err == nil {
@@ -175,6 +184,12 @@ func (a *app) run() {
 			fatal(log, "two adapters with the same MAC", "mac", m, "adapters", other+","+n.adapter)
 		}
 		macs[m] = n.adapter
+		nodeParams := cparams
+		if _, ok := ble.CanSetConnParams(adapter); !ok && nodeParams != nil {
+			log.Warn("-conn-interval is set, but this backend cannot change connection parameters here",
+				"adapter", n.adapter)
+			nodeParams = nil
+		}
 		var bt uint64 // reported instead of the adapter's address
 		switch {
 		case i == 0:
@@ -212,7 +227,8 @@ func (a *app) run() {
 				Name: n.name, FriendlyName: n.friendly, MAC: m, BTMAC: bt, SuggestedArea: a.str("area"),
 				Version: esphomeVersion, ProjectVersion: version, MaxConnections: slots, ScanMode: mode,
 				Logs: a.logs, Backend: backend, Adapter: n.adapter,
-				EncryptionKey: key, SetKey: setKey, AdvFilter: advFilter, Adv: adv, Update: updates,
+				EncryptionKey: key, SetKey: setKey, AdvFilter: advFilter, Adv: adv, ConnParams: nodeParams,
+				Update:       updates,
 				Restart:      func() { a.stop("restart requested through the API", true) },
 				HideControls: !a.boolean("ha-controls"),
 				LastProblem: func() string {

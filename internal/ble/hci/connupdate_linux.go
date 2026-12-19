@@ -47,30 +47,16 @@ func hciGetConnInfo() uintptr {
 }
 
 // ConnUpdate sends LE Connection Update for the connection to addr on the controller with the given index, and waits
-// for the controller's Command Status. The completion event is only logged.
+// for the controller's Command Status. The completion event is only logged. A hold on the connection
+// (HoldConnParams) ends: the caller's parameters stand from now on.
 func ConnUpdate(index uint16, addr uint64, p ble.ConnParams, log *logx.Logger) error {
-	fd, err := openRaw(index)
+	if releaseHold(index, addr) {
+		log.Info("connection parameters no longer held: a client sets its own", "addr", ble.FormatMAC(addr))
+	}
+	fd, handle, err := sendConnUpdate(index, addr, p)
 	if err != nil {
 		return err
 	}
-	ok := false
-	defer func() {
-		if !ok {
-			unix.Close(fd)
-		}
-	}()
-	handle, err := connHandle(fd, addr)
-	if err != nil {
-		return err
-	}
-	st, err := command(fd, hciFilter(), connUpdateCmd(handle, p), "LE Connection Update", cmdStatus)
-	if err != nil {
-		return err
-	}
-	if st != 0 {
-		return fmt.Errorf("controller refused LE Connection Update: HCI status %#02x", st)
-	}
-	ok = true
 	go func() {
 		defer unix.Close(fd)
 		buf := make([]byte, 260)
@@ -93,6 +79,34 @@ func ConnUpdate(index uint16, addr uint64, p ble.ConnParams, log *logx.Logger) e
 		}
 	}()
 	return nil
+}
+
+// sendConnUpdate sends LE Connection Update for the connection to addr and waits for the controller's Command
+// Status. Once the controller took the command, it returns the socket it was sent on, which also gets LE Meta
+// events, and the connection's handle.
+func sendConnUpdate(index uint16, addr uint64, p ble.ConnParams) (fd int, handle uint16, err error) {
+	fd, err = openRaw(index)
+	if err != nil {
+		return -1, 0, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			unix.Close(fd)
+		}
+	}()
+	if handle, err = connHandle(fd, addr); err != nil {
+		return -1, 0, err
+	}
+	st, err := command(fd, hciFilter(), connUpdateCmd(handle, p), "LE Connection Update", cmdStatus)
+	if err != nil {
+		return -1, 0, err
+	}
+	if st != 0 {
+		return -1, 0, fmt.Errorf("controller refused LE Connection Update: HCI status %#02x", st)
+	}
+	ok = true
+	return fd, handle, nil
 }
 
 // openRaw opens a raw HCI socket on the controller with the given index.
@@ -151,7 +165,7 @@ func connHandle(fd int, addr uint64) (uint16, error) {
 	req[6], req[7] = leLink, 0
 	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), hciGetConnInfo(), uintptr(unsafe.Pointer(&req[0])))
 	if errno == unix.ENOENT {
-		return 0, fmt.Errorf("no LE connection to %s in the kernel", ble.FormatMAC(addr))
+		return 0, fmt.Errorf("%w: no LE connection to %s in the kernel", ble.ErrNotConnected, ble.FormatMAC(addr))
 	}
 	if errno != 0 {
 		return 0, fmt.Errorf("HCIGETCONNINFO: %w", errno)
@@ -201,12 +215,14 @@ func connUpdateDone(b []byte, handle uint16) (status byte, p ble.ConnParams, ok 
 	return b[4], p, true
 }
 
-// readUntil reads one packet, giving up at deadline.
+var errTimedOut = errors.New("timed out")
+
+// readUntil reads one packet, giving up at deadline with errTimedOut.
 func readUntil(fd int, buf []byte, deadline time.Time) (int, error) {
 	for {
 		left := time.Until(deadline)
 		if left <= 0 {
-			return 0, errors.New("timed out")
+			return 0, errTimedOut
 		}
 		tv := unix.NsecToTimeval(left.Nanoseconds())
 		if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {

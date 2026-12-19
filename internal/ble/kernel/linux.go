@@ -416,11 +416,19 @@ func bdaddr(addr uint64) [6]byte {
 	return a
 }
 
-var _ ble.ConnParamsSetter = (*Adapter)(nil)
+var (
+	_ ble.ConnParamsSetter = (*Adapter)(nil)
+	_ ble.ConnParamsHolder = (*Adapter)(nil)
+)
 
 // SetConnParams implements ble.ConnParamsSetter.
 func (a *Adapter) SetConnParams(addr uint64, p ble.ConnParams) error {
 	return hci.ConnUpdate(a.index, addr, p, a.log)
+}
+
+// HoldConnParams implements ble.ConnParamsHolder.
+func (a *Adapter) HoldConnParams(addr uint64, p ble.ConnParams) error {
+	return hci.HoldConnParams(a.index, addr, p, a.log)
 }
 
 // AdvRadio implements ble.AdvRadioer: the raw HCI channel this adapter advertises on, for Home Assistant's

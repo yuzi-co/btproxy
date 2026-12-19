@@ -11,7 +11,10 @@ import (
 	"github.com/yuzi-co/btproxy/internal/ble/hci"
 )
 
-var _ ble.ConnParamsSetter = (*Adapter)(nil)
+var (
+	_ ble.ConnParamsSetter = (*Adapter)(nil)
+	_ ble.ConnParamsHolder = (*Adapter)(nil)
+)
 
 // SetConnParams implements ble.ConnParamsSetter. BlueZ has no call for it, so it goes to the controller directly.
 func (a *Adapter) SetConnParams(addr uint64, p ble.ConnParams) error {
@@ -20,6 +23,15 @@ func (a *Adapter) SetConnParams(addr uint64, p ble.ConnParams) error {
 		return err
 	}
 	return hci.ConnUpdate(dev, addr, p, a.log)
+}
+
+// HoldConnParams implements ble.ConnParamsHolder, on the controller directly too.
+func (a *Adapter) HoldConnParams(addr uint64, p ble.ConnParams) error {
+	dev, err := a.hciIndex()
+	if err != nil {
+		return err
+	}
+	return hci.HoldConnParams(dev, addr, p, a.log)
 }
 
 // hciIndex is the adapter's HCI device number, 0 for hci0.
