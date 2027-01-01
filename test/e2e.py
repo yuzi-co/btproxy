@@ -5,7 +5,7 @@ Run btproxy with -backend fake, then: python test/e2e.py [host] [port] [encrypti
 With a key (btproxy started with the same -encryption-key), the session is encrypted, and a plaintext client
 and a client with the wrong key must be refused with the errors Home Assistant turns into a reauth prompt.
 
-Written against aioesphomeapi 46.28.0, which ci.yml pins. Each step waits for what it needs, with a deadline,
+Written against aioesphomeapi 46.38.0, which ci.yml pins. Each step waits for what it needs, with a deadline,
 rather than for a fixed time, and the whole run has a deadline too, so a proxy that never answers fails rather
 than hangs.
 """

@@ -19,7 +19,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 config=$work/nfpm.yaml
 # Built once for all the packages, for this machine whatever GOOS and GOARCH the caller has set.
-GOBIN=$work GOOS='' GOARCH='' GOARM='' GOMIPS='' go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+GOBIN=$work GOOS='' GOARCH='' GOARM='' GOMIPS='' go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
 for pair; do
 	arch=${pair%%=*}
 	case $arch in
