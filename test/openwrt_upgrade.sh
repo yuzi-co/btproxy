@@ -23,7 +23,7 @@ start_router() {
 	name=btproxy-upgrade-test-$$-$1
 	boot_router -v "$new:/pkg/new:ro" -v "$old:/pkg/old:ro"
 	pkg_update >/dev/null
-	pkg_install "/pkg/old/btproxy-linux-amd64.$ext" >/dev/null 2>&1 || fail "installing the older package"
+	said=$(pkg_install "/pkg/old/btproxy-linux-amd64.$ext" 2>&1) || fail "installing the older package: $(echo "$said" | tail -15)"
 	run '/etc/init.d/btproxy stop'
 	prog=$(run 'command -v bluetoothd')
 	run "printf '#!/bin/sh\nwhile :; do sleep 60; done\n' > $prog; chmod 755 $prog; /etc/init.d/bluetoothd start"
