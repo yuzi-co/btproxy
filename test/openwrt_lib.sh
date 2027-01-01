@@ -29,20 +29,27 @@ esac
 
 # Runs a package manager command in the router, trying it again up to twice if it stalls: a download from OpenWrt's
 # servers now and then hangs without failing, and holds the job until run()'s limit ends it. A command still busy
-# after $pkg_limit seconds is killed, with the package managers and downloaders it started. Only a stall is tried
-# again; a command that fails keeps its status. OpenWrt's busybox has no timeout applet, hence the watchdog.
+# after $pkg_limit seconds is killed, with the package managers and downloaders it started. Only a stall, or a
+# download that wget gave up on as a network failure (its exit status 4), is tried again; a command that fails
+# otherwise keeps its status. OpenWrt's busybox has no timeout applet, hence the watchdog.
 pkg_limit=90
 pkg_run() {
 	for attempt in 1 2 3; do
 		run "rm -f /tmp/pkg-stalled
-			( $1 ) & p=\$!
+			( $1 ) >/tmp/pkg-out 2>/tmp/pkg-err & p=\$!
 			( sleep $pkg_limit; touch /tmp/pkg-stalled; kill \$p; killall -q opkg apk wget uclient-fetch ) 2>/dev/null & w=\$!
 			wait \$p; rc=\$?
 			kill \$w 2>/dev/null
+			cat /tmp/pkg-out; cat /tmp/pkg-err >&2
 			exit \$rc" && return 0
 		pkg_rc=$?
-		run '[ -e /tmp/pkg-stalled ]' || return $pkg_rc
-		echo "notice ($version): stalled after $pkg_limit s, attempt $attempt: $1" >&3
+		if run '[ -e /tmp/pkg-stalled ]'; then
+			echo "notice ($version): stalled after $pkg_limit s, attempt $attempt: $1" >&3
+		elif run "grep -qE 'wget: exited with error 4|wget returned 4' /tmp/pkg-out /tmp/pkg-err"; then
+			echo "notice ($version): download failed, attempt $attempt: $1" >&3
+		else
+			return $pkg_rc
+		fi
 	done
 	return $pkg_rc
 }
